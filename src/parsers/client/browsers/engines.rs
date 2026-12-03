@@ -1,8 +1,7 @@
 use anyhow::Result;
 use serde::Deserialize;
-use fancy_regex::Regex;
 
-use crate::parsers::utils::{lazy_user_agent_match, LazyRegex};
+use crate::parsers::utils::{build_regex, lazy_user_agent_match, LazyRegex};
 use once_cell::sync::Lazy;
 
 static ENGINE_LIST: Lazy<BrowserEngineList> = Lazy::new(|| {
@@ -120,7 +119,7 @@ pub fn detect_engine_version(ua: &str, engine: &str) -> Result<Option<String>> {
     // Gecko and Clecko engines use special pattern
     if engine == "Gecko" || engine == "Clecko" {
         let pattern = r"[ ](?:rv[: ]([0-9.]+)).*(?:g|cl)ecko/[0-9]{8,10}";
-        let regex = Regex::new(pattern)?;
+        let regex = build_regex(pattern)?;
         if let Some(captures) = regex.captures(ua)? {
             if let Some(version_match) = captures.get(1) {
                 return Ok(Some(version_match.as_str().to_owned()));
@@ -141,7 +140,7 @@ pub fn detect_engine_version(ua: &str, engine: &str) -> Result<Option<String>> {
     // PHP: "~(?:{$engineToken})\s*[/_]?\s*((?(?=\d+\.\d)\d+[.\d]*|\d{1,7}(?=(?:\D|$))))~i"
     // The conditional regex (?(?=\d+\.\d)\d+[.\d]*|\d{1,7}(?=(?:\D|$))) is complex, let's simplify
     let pattern = format!(r"(?i)(?:{})\s*[/_]?\s*(\d+(?:\.\d+)*)", engine_token);
-    let regex = Regex::new(&pattern)?;
+    let regex = build_regex(&pattern)?;
     
     if let Some(captures) = regex.captures(ua)? {
         if let Some(version_match) = captures.get(1) {

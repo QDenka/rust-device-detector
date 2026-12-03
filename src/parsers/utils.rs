@@ -1,9 +1,53 @@
 use anyhow::Result;
 
-use fancy_regex::{CaptureMatches, Captures, Error, Expander, Regex, Replacer};
+use fancy_regex::{CaptureMatches, Captures, Error, Expander, Regex, RegexBuilder, Replacer};
 use once_cell::sync::Lazy;
 
 use once_cell::sync::OnceCell;
+
+/// Backtrack limit fancy-regex uses unless told otherwise. It is also the default
+/// `pcre.backtrack_limit` of PHP, which the original library runs under.
+pub const DEFAULT_BACKTRACK_LIMIT: usize = 1_000_000;
+
+static BACKTRACK_LIMIT: OnceCell<usize> = OnceCell::new();
+
+/// Returned by [`set_backtrack_limit`] when the limit is already fixed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BacktrackLimitAlreadySet {
+    /// The limit every regex is (or will be) compiled with.
+    pub current: usize,
+}
+
+impl std::fmt::Display for BacktrackLimitAlreadySet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "regex backtrack limit is already set to {}", self.current)
+    }
+}
+
+impl std::error::Error for BacktrackLimitAlreadySet {}
+
+/// Sets the backtrack limit for every regex the detector compiles. Regexes are global and
+/// compiled lazily, so the limit can only be set once, before the first parse. Setting the
+/// same value again is not an error. A match that hits the limit counts as no match.
+pub fn set_backtrack_limit(limit: usize) -> std::result::Result<(), BacktrackLimitAlreadySet> {
+    let current = *BACKTRACK_LIMIT.get_or_init(|| limit);
+    if current == limit {
+        Ok(())
+    } else {
+        Err(BacktrackLimitAlreadySet { current })
+    }
+}
+
+/// The backtrack limit regexes are compiled with. Once read, it can no longer be changed.
+pub fn backtrack_limit() -> usize {
+    *BACKTRACK_LIMIT.get_or_init(|| DEFAULT_BACKTRACK_LIMIT)
+}
+
+pub(crate) fn build_regex(pattern: &str) -> std::result::Result<Regex, Error> {
+    RegexBuilder::new(pattern)
+        .backtrack_limit(backtrack_limit())
+        .build()
+}
 
 #[derive(Debug)]
 pub(crate) struct LazyRegex {
@@ -34,7 +78,7 @@ impl SafeRegex {
     }
 
     pub fn new(pattern: &str) -> Result<Self> {
-        let regex = Regex::new(pattern)?;
+        let regex = build_regex(pattern)?;
         Ok(Self { regex })
     }
 

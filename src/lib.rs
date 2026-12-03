@@ -6,5 +6,9 @@ pub mod known_browsers;
 pub mod known_oss;
 pub mod parsers;
 
+pub use parsers::utils::{
+    backtrack_limit, set_backtrack_limit, BacktrackLimitAlreadySet, DEFAULT_BACKTRACK_LIMIT,
+};
+
 #[cfg(feature = "ffi")]
 pub mod ffi;

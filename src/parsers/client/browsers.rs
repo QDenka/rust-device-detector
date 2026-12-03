@@ -16,7 +16,7 @@ use super::{Client, ClientType};
 use crate::client_hints::{ClientHint, ClientHintMapping};
 use crate::known_browsers::AvailableBrowsers;
 
-use crate::parsers::utils::LazyRegex;
+use crate::parsers::utils::{build_regex, LazyRegex};
 
 pub mod engines;
 use engines::detect_engine_version;
@@ -28,7 +28,7 @@ fn extract_version_from_ua(ua: &str, app_hint: &str) -> Result<Option<String>> {
     // Escape special regex characters in the app hint
     let escaped_app = app_hint.replace(".", r"\.");
     let pattern = format!(r"{}/(\d+[\.\d]+)", escaped_app);
-    let regex = Regex::new(&pattern)?;
+    let regex = build_regex(&pattern)?;
     
     if let Some(captures) = regex.captures(ua)? {
         if let Some(version_match) = captures.get(1) {
@@ -376,7 +376,7 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
         if client.name == "Chrome Webview" && ua.contains(" OPR/") {
             // Re-detect as Opera Mobile
             static OPERA_MOBILE_REGEX: Lazy<Regex> = Lazy::new(|| {
-                Regex::new(r"Mobile.+OPR/(\d+[\.\d]+)").expect("valid opera mobile regex")
+                build_regex(r"Mobile.+OPR/(\d+[\.\d]+)").expect("valid opera mobile regex")
             });
             
             if let Some(captures) = OPERA_MOBILE_REGEX.captures(ua)? {
@@ -387,7 +387,7 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
                     
                     // Extract Chrome/Blink engine version
                     static CHROME_VERSION_REGEX: Lazy<Regex> = Lazy::new(|| {
-                        Regex::new(r"Chrome/(\d+[\.\d]+)").expect("valid chrome version regex")
+                        build_regex(r"Chrome/(\d+[\.\d]+)").expect("valid chrome version regex")
                     });
                     
                     if let Some(chrome_captures) = CHROME_VERSION_REGEX.captures(ua)? {
@@ -416,7 +416,7 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
 
                         if let Some(browser) = AVAILABLE_BROWSERS.search_by_name(app_name) {
                             static BLINK_REGEX: Lazy<Regex> = Lazy::new(|| {
-                                Regex::new(r"Chrome/.+ Safari/537.36").expect("valid blink regex")
+                                build_regex(r"Chrome/.+ Safari/537.36").expect("valid blink regex")
                             });
 
                             // Some app-based browsers are always Blink-based
@@ -588,7 +588,7 @@ impl BrowserClientList {
 
         if engine == "Gecko" || engine == "Clecko" {
             static GECKO_VERSION: Lazy<Regex> = Lazy::new(|| {
-                Regex::new(r#"(?i:[ ](?:rv[: ]([0-9\.]+)).*(?:g|cl)ecko/[0-9]{8,10})"#)
+                build_regex(r#"(?i:[ ](?:rv[: ]([0-9\.]+)).*(?:g|cl)ecko/[0-9]{8,10})"#)
                     .expect("valid browser regex")
             });
 
