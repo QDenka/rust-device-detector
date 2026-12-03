@@ -375,6 +375,7 @@ fn available_browsers() -> HashMap<String, String> {
         ("GO", "GOG Galaxy"),
         ("GP", "Google Earth Pro"),
         ("GR", "GoBrowser"),
+        ("H0", "Headless Edge"),
         ("H1", "BrowseHere"),
         ("H2", "OceanHero"),
         ("H3", "HUB Browser"),
@@ -857,7 +858,7 @@ fn browser_families() -> HashMap<String, Vec<String>> {
                 "TR", "TS", "TU", "TV", "U0", "UB", "UI", "UR", "V0", "V3", "V4", "V7", "VA", "VE",
                 "VG", "VI", "VM", "VN", "VQ", "VR", "VS", "W1", "W2", "W4", "WA", "WB", "WD", "WH",
                 "WK", "WP", "WR", "WX", "X0", "X1", "X2", "X3", "X4", "X5", "X6", "XB", "XC", "XN",
-                "XO", "XP", "XT", "XV", "YG", "YJ", "YO", "YS", "Z1", "ZB", "ZC", "ZR",
+                "XO", "XP", "XT", "XV", "YG", "YJ", "YO", "YS", "Z1", "ZB", "ZC", "ZR", "H0",
             ],
         ),
         (
