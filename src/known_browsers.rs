@@ -9,6 +9,9 @@ use serde::Serialize;
 pub struct AvailableBrowsers {
     // TODO this may not ever be needed.
     //    browsers_by_short: HashMap<String, AvailableBrowser>,
+    // Ключ — имя в нижнем регистре, как сравнивает Browser::getBrowserShortName в PHP.
+    browsers_by_exact_name: HashMap<String, AvailableBrowser>,
+    // Ключ — имя в нижнем регистре без пробелов; при совпадении ключей берётся первый по списку.
     browsers_by_name: HashMap<String, AvailableBrowser>,
 }
 
@@ -22,7 +25,6 @@ pub struct AvailableBrowser {
 
 impl Default for AvailableBrowsers {
     fn default() -> Self {
-        let available_browsers = available_browsers();
         let mobile_only_browsers = mobile_only_browsers();
         let browser_families = browser_families()
             .into_iter()
@@ -35,34 +37,34 @@ impl Default for AvailableBrowsers {
             })
             .collect::<HashMap<String, String>>();
 
-        let browsers_by_short = available_browsers
+        // Порядок списка сохраняется: от него зависит, какое имя победит при совпадении ключей.
+        let browsers = available_browsers()
             .into_iter()
             .map(|(short, browser)| {
                 let mobile_only = mobile_only_browsers.contains(&short);
                 let family = browser_families.get(&short).cloned();
-                (
-                    short,
-                    AvailableBrowser {
-                        name: browser,
-                        mobile_only,
-                        family,
-                    },
-                )
+                AvailableBrowser {
+                    name: browser,
+                    mobile_only,
+                    family,
+                }
             })
-            .collect::<HashMap<String, AvailableBrowser>>();
+            .collect::<Vec<AvailableBrowser>>();
 
-        let browsers_by_name = browsers_by_short
-            .values()
-            .map(|browser| {
-                (
-                    browser.name.replace(' ', "").to_lowercase(),
-                    browser.clone(),
-                )
-            })
-            .collect::<HashMap<String, AvailableBrowser>>();
+        let mut browsers_by_exact_name = HashMap::new();
+        let mut browsers_by_name = HashMap::new();
+        for browser in browsers {
+            browsers_by_name
+                .entry(browser.name.replace(' ', "").to_lowercase())
+                .or_insert_with(|| browser.clone());
+            browsers_by_exact_name
+                .entry(browser.name.to_lowercase())
+                .or_insert(browser);
+        }
 
         Self {
             //browsers_by_short,
+            browsers_by_exact_name,
             browsers_by_name,
         }
     }
@@ -70,6 +72,9 @@ impl Default for AvailableBrowsers {
 
 impl AvailableBrowsers {
     pub fn search_by_name(&self, name: &str) -> Option<&AvailableBrowser> {
+        if let Some(browser) = self.browsers_by_exact_name.get(&name.to_lowercase()) {
+            return Some(browser);
+        }
         let name = name.to_lowercase().replace(' ', "");
         self.browsers_by_name
             .get(&name)
@@ -85,7 +90,7 @@ impl AvailableBrowsers {
     }
 }
 
-fn available_browsers() -> HashMap<String, String> {
+fn available_browsers() -> Vec<(String, String)> {
     [
         ("00", "Ace"),
         ("0A", "AppTec Secure Browser"),
@@ -804,7 +809,7 @@ fn available_browsers() -> HashMap<String, String> {
     ]
     .into_iter()
     .map(|(short, name)| (short.to_owned(), name.to_owned()))
-    .collect::<HashMap<String, String>>()
+    .collect::<Vec<(String, String)>>()
 }
 
 fn browser_families() -> HashMap<String, Vec<String>> {
@@ -955,4 +960,29 @@ pub fn mobile_only_browsers() -> HashSet<String> {
     .into_iter()
     .map(|f| f.to_owned())
     .collect::<HashSet<String>>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Имена «U Browser»/«UBrowser» и подобные совпадают без пробелов; поиск по точному имени не должен
+    // зависеть от порядка обхода HashMap (он свой у каждого экземпляра).
+    #[test]
+    fn exact_name_wins_over_name_without_spaces() {
+        let pairs = [
+            ("UBrowser", false),
+            ("U Browser", true),
+            ("Super Fast Browser", true),
+            ("SuperFast Browser", false),
+        ];
+        for _ in 0..64 {
+            let browsers = AvailableBrowsers::default();
+            for (name, mobile_only) in pairs {
+                let found = browsers.search_by_name(name).expect(name);
+                assert_eq!(found.name, name);
+                assert_eq!(found.mobile_only, mobile_only, "{name}");
+            }
+        }
+    }
 }

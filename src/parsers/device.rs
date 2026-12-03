@@ -361,12 +361,12 @@ pub fn lookup(
         if device.device_type.is_none() {
             static CHROME: Lazy<Regex> = static_user_agent_match!(r#"Chrome/[\.0-9]*"#);
             static SAFARI_PHONE: Lazy<Regex> = static_user_agent_match!(r#"(?:Mobile|eliboM)"#);
-            static SAFARI_TAB: Lazy<Regex> = static_user_agent_match!(r#"(?!Mobile )Safari"#);
+            // Как в DeviceDetector.php: без «Mobile» — планшет, «Safari» не требуется.
             if let Some(family) = &os.family {
                 if family == "Android" && CHROME.is_match(&ua)? {
                     if SAFARI_PHONE.is_match(&ua)? {
                         device.device_type = Some(DeviceType::SmartPhone);
-                    } else if SAFARI_TAB.is_match(&ua)? {
+                    } else {
                         device.device_type = Some(DeviceType::Tablet);
                     }
                 }
