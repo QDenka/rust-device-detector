@@ -1,6 +1,7 @@
 [package]
 name = "rust-device-detector"
 edition = "2021"
+license = "LGPL-3.0"
 
 [dependencies]
 clap = { version = "4.0", features = ["derive"], optional = true }
