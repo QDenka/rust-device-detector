@@ -1,6 +1,6 @@
 use anyhow::Result;
 
-use fancy_regex::{CaptureMatches, Captures, Error, Expander, Regex, RegexBuilder, Replacer};
+use fancy_regex::{Captures, Error, Expander, Regex, RegexBuilder, Replacer};
 use once_cell::sync::Lazy;
 
 use once_cell::sync::OnceCell;
@@ -26,9 +26,11 @@ impl std::fmt::Display for BacktrackLimitAlreadySet {
 
 impl std::error::Error for BacktrackLimitAlreadySet {}
 
-/// Sets the backtrack limit for every regex the detector compiles. Regexes are global and
-/// compiled lazily, so the limit can only be set once, before the first parse. Setting the
-/// same value again is not an error. A match that hits the limit counts as no match.
+/// Sets the backtrack limit for every regex the detector compiles (all of them are built by
+/// [`build_regex`]). Regexes are global and compiled lazily, so the limit can only be set once,
+/// before the first parse. Setting the same value again is not an error. A match that hits the
+/// limit counts as no match for that regex, like `preg_match` returning false in PHP; a
+/// replacement that hits it leaves the text unchanged.
 pub fn set_backtrack_limit(limit: usize) -> std::result::Result<(), BacktrackLimitAlreadySet> {
     let current = *BACKTRACK_LIMIT.get_or_init(|| limit);
     if current == limit {
@@ -43,10 +45,13 @@ pub fn backtrack_limit() -> usize {
     *BACKTRACK_LIMIT.get_or_init(|| DEFAULT_BACKTRACK_LIMIT)
 }
 
-pub(crate) fn build_regex(pattern: &str) -> std::result::Result<Regex, Error> {
-    RegexBuilder::new(pattern)
+/// The only way the crate compiles a regex: with the configured backtrack limit, wrapped in
+/// [`SafeRegex`] so that hitting the limit is "no match" rather than an error.
+pub(crate) fn build_regex(pattern: &str) -> std::result::Result<SafeRegex, Error> {
+    let regex = RegexBuilder::new(pattern)
         .backtrack_limit(backtrack_limit())
-        .build()
+        .build()?;
+    Ok(SafeRegex { regex })
 }
 
 #[derive(Debug)]
@@ -78,8 +83,7 @@ impl SafeRegex {
     }
 
     pub fn new(pattern: &str) -> Result<Self> {
-        let regex = build_regex(pattern)?;
-        Ok(Self { regex })
+        Ok(build_regex(pattern)?)
     }
 
     pub fn is_match(&self, text: &str) -> Result<bool> {
@@ -92,12 +96,18 @@ impl SafeRegex {
         Ok(res)
     }
 
+    /// Like `Regex::replace_all`, which panics on a runtime error. Here a runtime error
+    /// leaves the text unchanged.
     pub fn replace_all<'t, R: Replacer>(&self, text: &'t str, rep: R) -> Cow<'t, str> {
-        self.regex.replace_all(text, rep)
+        self.regex
+            .try_replacen(text, 0, rep)
+            .unwrap_or(Cow::Borrowed(text))
     }
 
-    pub fn captures_iter<'r, 'h>(&'r self, haystack: &'h str) -> CaptureMatches<'r, 'h> {
-        self.regex.captures_iter(haystack)
+    /// All matches, like `preg_match_all`: a runtime error on any of them means no matches.
+    pub fn captures_all<'t>(&self, text: &'t str) -> Result<Vec<Captures<'t>>> {
+        let all: std::result::Result<Vec<_>, Error> = self.regex.captures_iter(text).collect();
+        Ok(Self::squash_runtime_error(all, Vec::new())?)
     }
 }
 
@@ -180,7 +190,7 @@ macro_rules! static_user_agent_match {
             let reg =
                 const_format::concatcp!(r"(?i:^|[^A-Z0-9_-]|[^A-Z0-9-]_|sprd-|MZ-)(?i:", $re, r")");
             // println!("static_user_agent_match compilation: {}", reg);
-            Regex::new(reg).expect("static user agent match regex")
+            $crate::parsers::utils::build_regex(reg).expect("static user agent match regex")
         })
     }};
 }
@@ -201,7 +211,7 @@ pub(crate) fn expand(template: &str, dst: &mut String, captures: &Captures<'_>) 
     // https://docs.rs/fancy-regex/latest/fancy_regex/struct.Expander.html
     //
     // would just use `caps.expand(&template, &mut dst);`
-    static RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\$([1-9])").unwrap());
+    static RE: Lazy<SafeRegex> = Lazy::new(|| build_regex(r"\$([1-9])").unwrap());
 
     //dbg!(template);
     let template = RE.replace_all(template, |caps: &Captures<'_>| format!("${{{}}}", &caps[1]));

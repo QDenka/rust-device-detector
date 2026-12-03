@@ -119,8 +119,7 @@ impl ClientHint {
 
                 "sec-ch-ua" => {
                     if full_version_list.is_empty() {
-                        for x in BRAND_REGEX.captures_iter(&value) {
-                            let res = x?;
+                        for res in BRAND_REGEX.captures_all(&value)? {
                             let brand = res.get(1).map(|x| x.as_str()).unwrap_or_else(|| "");
                             let brand_version =
                                 res.get(2).map(|x| x.as_str()).unwrap_or_else(|| "");
@@ -132,8 +131,7 @@ impl ClientHint {
                 "sec-ch-ua-full-version-list" => {
                     full_version_list.clear();
 
-                    for x in BRAND_REGEX.captures_iter(&value) {
-                        let res = x?;
+                    for res in BRAND_REGEX.captures_all(&value)? {
                         let brand = res.get(1).map(|x| x.as_str()).unwrap_or_else(|| "");
                         let brand_version = res.get(2).map(|x| x.as_str()).unwrap_or_else(|| "");
                         full_version_list.push((brand.to_owned(), brand_version.to_owned()));
@@ -146,8 +144,7 @@ impl ClientHint {
                         Lazy::new(|| Regex::new(r#""([a-z]+)""#).unwrap());
                     
                     form_factors.clear();
-                    for cap in FORM_FACTOR_REGEX.captures_iter(&value.to_lowercase()) {
-                        let cap = cap?;
+                    for cap in FORM_FACTOR_REGEX.captures_all(&value.to_lowercase())? {
                         if let Some(factor) = cap.get(1) {
                             form_factors.push(factor.as_str().to_owned());
                         }
