@@ -18,18 +18,28 @@ static OS_LIST: Lazy<OSList> = Lazy::new(|| {
     OSList::from_file(contents).expect("loading oss.yml")
 });
 static CLIENT_HINT_MAPPING: Lazy<Vec<(String, Vec<String>)>> = Lazy::new(|| {
-    [("GNU/Linux", vec!["Linux"]), ("Mac", vec!["MacOS"])]
-        .into_iter()
-        .map(|(k, v)| {
-            let oss = v.into_iter().map(|s| s.to_owned()).collect();
-            (k.to_owned(), oss)
-        })
-        .collect::<Vec<(String, Vec<String>)>>()
+    [
+        ("GNU/Linux", vec!["Linux"]),
+        ("Mac", vec!["MacOS", "Mac OS X", "MacIntel"]),
+        ("Puffin OS", vec!["Cloud Phone 2.4"]),
+        ("Windows", vec!["Win32"]),
+    ]
+    .into_iter()
+    .map(|(k, v)| {
+        let oss = v.into_iter().map(|s| s.to_owned()).collect();
+        (k.to_owned(), oss)
+    })
+    .collect::<Vec<(String, Vec<String>)>>()
 });
 static AVAILABLE_OSSES: Lazy<AvailableOSs> = Lazy::new(AvailableOSs::default);
 
 static FIRE_OS_VERSION: Lazy<HashMap<&str, &str>> = Lazy::new(|| {
     [
+        ("16", "16"),
+        ("15", "16"),
+        ("14", "14"),
+        ("13", "14"),
+        ("12", "14"),
         ("11", "8"),
         ("10", "8"),
         ("9", "7"),
@@ -49,6 +59,9 @@ static FIRE_OS_VERSION: Lazy<HashMap<&str, &str>> = Lazy::new(|| {
 
 static LINEAGE_OS_VERSION: Lazy<HashMap<&str, &str>> = Lazy::new(|| {
     [
+        ("17", "24"),
+        ("16", "23"),
+        ("15", "22"),
         ("14", "21"),
         ("13", "20.0"),
         ("12.1", "19.1"),
@@ -104,8 +117,14 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<OS>>
                 if let Some(platform_version) = &client_hints.platform_version {
                     if os.name == "Windows" {
                         let parts: Vec<&str> = platform_version.split('.').collect();
-                        let major_version = parts.first().and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
-                        let minor_version = parts.get(1).and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
+                        let major_version = parts
+                            .first()
+                            .and_then(|x| x.parse::<u32>().ok())
+                            .unwrap_or(0);
+                        let minor_version = parts
+                            .get(1)
+                            .and_then(|x| x.parse::<u32>().ok())
+                            .unwrap_or(0);
 
                         if major_version == 0 {
                             // 0.x.0 maps to older Windows versions
@@ -152,6 +171,10 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<OS>>
                 && os_from_ua.version.is_some()
                 && os_from_hints.family == os_from_ua.family
             {
+                os_from_hints.version = os_from_ua.version.clone();
+            }
+
+            if os_from_hints.name == "Puffin OS" {
                 os_from_hints.version = os_from_ua.version.clone();
             }
 
@@ -314,21 +337,23 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<OS>>
 
 fn restore_ua_from_client_hints(ua: &str, client_hints: Option<&ClientHint>) -> Option<String> {
     static ANDROID_K_DETECT: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"(?i)Android (?:1[0-6][.\d]*; K(?:\s+Build/|[;)])|1[0-6]\))\s*AppleWebKit")
+        Regex::new(r"(?i)Android (?:1[0-7][.\d]*; (?:K(?:\s+Build/|[;)])|[A-Za-z0-9]{10}; U;.+)|1[0-7]\))\s*AppleWebKit")
             .expect("android k detect regex")
     });
     static ANDROID_K_REPLACE: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"(?i)Android (?:10[.\d]*; K|1[1-6])").expect("android k replace regex")
+        Regex::new(r"(?i)Android (?:10[.\d]*; K|1[1-7])").expect("android k replace regex")
     });
     static DESKTOP_DETECT: Lazy<Regex> = Lazy::new(|| {
         Regex::new(r"(?:Windows (?:NT|IoT)|X11; Linux x86_64)").expect("desktop detect regex")
     });
     static DESKTOP_EXCLUDE: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"CE-HTML| Mozilla/|Andr[o0]id|Tablet|Mobile|iPhone|Windows Phone|ricoh|OculusBrowser|PicoBrowser|Lenovo|compatible; MSIE|Trident/|Tesla/|XBOX|FBMD/|ARM; ?[^)]+")
+        Regex::new(r"CE-HTML| Mozilla/|Andr[o0]id|Tablet|Mobile|iPhone|Windows Phone|ricoh|OculusBrowser|PicoBrowser|Lenovo|compatible; MSIE|Trident/|Tesla/|XBOX|FBMD/|ARM; ?[^)]+|Steam")
             .expect("desktop exclude regex")
     });
     static X11_REPLACE: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"X11; Linux x86_64").expect("x11 replace regex"));
+    static WINDOWS_REPLACE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"Windows NT 10\.0; Win64; x64").expect("windows replace regex"));
 
     let hints = client_hints?;
     let model = hints.model.as_ref().filter(|m| !m.is_empty())?;
@@ -347,6 +372,8 @@ fn restore_ua_from_client_hints(ua: &str, client_hints: Option<&ClientHint>) -> 
     {
         let replacement = format!("X11; Linux x86_64; {}", model);
         let result = X11_REPLACE.replace_all(ua, replacement.as_str());
+        let replacement = format!("Windows NT 10.0; Win64; x64; {}", model);
+        let result = WINDOWS_REPLACE.replace_all(&result, replacement.as_str());
         return Some(result.into_owned());
     }
 
@@ -396,8 +423,9 @@ fn parse_platform(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<
         }
     }
 
-    static ARM_REG: Lazy<Regex> =
-        static_user_agent_match!("arm[ _;)ev]|.*arm$|.*arm64|aarch64|Apple ?TV|Watch ?OS|Watch1,[12]");
+    static ARM_REG: Lazy<Regex> = static_user_agent_match!(
+        "arm[ _;)ev]|.*arm$|.*arm64|aarch64|Apple ?TV|Watch ?OS|Watch1,[12]"
+    );
     static LONGARCH64_REG: Lazy<Regex> = static_user_agent_match!("loongarch64");
     static MIPS_REG: Lazy<Regex> = static_user_agent_match!("mips");
     static SH4_REG: Lazy<Regex> = static_user_agent_match!("sh4");

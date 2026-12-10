@@ -141,7 +141,7 @@ pub fn detect_engine_version(ua: &str, engine: &str) -> Result<Option<String>> {
     // The conditional regex (?(?=\d+\.\d)\d+[.\d]*|\d{1,7}(?=(?:\D|$))) is complex, let's simplify
     let pattern = format!(r"(?i)(?:{})\s*[/_]?\s*(\d+(?:\.\d+)*)", engine_token);
     let regex = build_regex(&pattern)?;
-    
+
     if let Some(captures) = regex.captures(ua)? {
         if let Some(version_match) = captures.get(1) {
             return Ok(Some(version_match.as_str().to_owned()));

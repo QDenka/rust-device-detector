@@ -27,13 +27,13 @@ fn extract_version_from_ua(ua: &str, app_hint: &str) -> Result<Option<String>> {
     let escaped_app = app_hint.replace(".", r"\.");
     let pattern = format!(r"{}/(\d+[\.\d]+)", escaped_app);
     let regex = build_regex(&pattern)?;
-    
+
     if let Some(captures) = regex.captures(ua)? {
         if let Some(version_match) = captures.get(1) {
             return Ok(Some(version_match.as_str().to_owned()));
         }
     }
-    
+
     Ok(None)
 }
 
@@ -49,7 +49,12 @@ const BROWSERS_NEEDING_EARLY_VERSION_HANDLING: &[&str] = &[
 
 // Browsers that need user agent version after standard processing (final override)
 const BROWSERS_USING_UA_VERSION_FINAL: &[&str] = &[
-    "Aloha Browser", "JioSphere", "mCent", "Opera", "Opera Mini", "Opera Mobile"
+    "Aloha Browser",
+    "JioSphere",
+    "mCent",
+    "Opera",
+    "Opera Mini",
+    "Opera Mobile",
 ];
 
 static CLIENT_LIST: Lazy<BrowserClientList> = Lazy::new(|| {
@@ -84,14 +89,12 @@ static CLIENT_HINT_MAPPING: Lazy<ClientHintMapping> = Lazy::new(|| {
             "Norton Private Browser".to_owned(),
             vec!["Norton Secure Browser".to_owned()],
         ),
-        (
-            "Opera GX".to_owned(),
-            vec!["Opera GX Android".to_owned()],
-        ),
+        ("Opera GX".to_owned(), vec!["Opera GX Android".to_owned()]),
         (
             "Opera Mini".to_owned(),
             vec!["Opera Mini Android".to_owned()],
         ),
+        ("Puffin Cloud Browser".to_owned(), vec!["Puffin".to_owned()]),
         ("Vewd Browser".to_owned(), vec!["Vewd Core".to_owned()]),
         (
             "Yandex Browser".to_owned(),
@@ -102,13 +105,64 @@ static CLIENT_HINT_MAPPING: Lazy<ClientHintMapping> = Lazy::new(|| {
 
 static AVAILABLE_BROWSERS: Lazy<AvailableBrowsers> = Lazy::new(AvailableBrowsers::default);
 
+/// PHP `version_compare` for plain dotted numeric versions: a version with additional numeric parts is
+/// greater ("106.0.0.0" > "106"), which the `version_compare` crate does not do. Anything else is delegated.
+fn php_version_cmp(a: &str, b: &str) -> Cmp {
+    let numeric = |v: &str| {
+        !v.is_empty()
+            && v.split('.')
+                .all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()))
+    };
+    if !(numeric(a) && numeric(b)) {
+        return version_compare::compare(a, b).unwrap_or(Cmp::Eq);
+    }
+    let (pa, pb): (Vec<&str>, Vec<&str>) = (a.split('.').collect(), b.split('.').collect());
+    for (x, y) in pa.iter().zip(pb.iter()) {
+        let (x, y) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
+        let ord = x.len().cmp(&y.len()).then_with(|| x.cmp(y));
+        match ord {
+            Ordering::Less => return Cmp::Lt,
+            Ordering::Greater => return Cmp::Gt,
+            Ordering::Equal => {}
+        }
+    }
+    match pa.len().cmp(&pb.len()) {
+        Ordering::Less => Cmp::Lt,
+        Ordering::Greater => Cmp::Gt,
+        Ordering::Equal => Cmp::Eq,
+    }
+}
+
+fn major_version(version: &str) -> u64 {
+    // PHP (int) cast: leading digits only
+    version
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse()
+        .unwrap_or(0)
+}
+
 pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Client>> {
     let client_from_ua: Option<Client> = CLIENT_LIST.lookup(ua)?;
+
+    // Matomo 6.5.2: the Blink engine and its version are taken from the "Android WebView" or "Chromium" brand.
+    // PHP builds the brand list with array_combine, so the last occurrence of a brand wins.
+    let hints_brand_engine: Option<String> = client_hints.and_then(|ch| {
+        ["Android WebView", "Chromium"].iter().find_map(|brand| {
+            ch.full_version_list
+                .iter()
+                .rev()
+                .find(|(b, _)| b == brand)
+                .map(|(_, v)| v.clone())
+        })
+    });
 
     let mut client_from_hints = if let Some(client_hints) = client_hints {
         // Deduplicate brands like PHP's array_combine: last occurrence of a brand wins.
         // E.g., "Blazer";v="3", ..., "Blazer";v="140" → use version "140".
-        let mut brand_map: std::collections::HashMap<String, &str> = std::collections::HashMap::new();
+        let mut brand_map: std::collections::HashMap<String, &str> =
+            std::collections::HashMap::new();
         for (brand, version) in &client_hints.full_version_list {
             brand_map.insert(brand.clone(), version.as_str());
         }
@@ -130,37 +184,63 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
             })
             .collect()?;
 
-        // ensure chromium is the last result
-        possible_results.sort_by_key(|x| x.0 == "Chromium" || x.0 == "Microsoft Edge");
+        // Mirrors Browser::parseBrowserFromClientHints (6.5.2): a later brand replaces the current one while the
+        // current one is Chrome/Chromium/Edge, except that Chromium never replaces Chrome.
+        let mut chosen: Option<(&String, &crate::known_browsers::AvailableBrowser)> = None;
+        for (_, brand_version, browser) in &possible_results {
+            let keep_chrome =
+                chosen.map(|c| c.1.name == "Chrome").unwrap_or(false) && browser.name == "Chromium";
+            if !keep_chrome {
+                chosen = Some((brand_version, browser));
+            }
+            if let Some((_, current)) = chosen {
+                if !["Chrome", "Chromium", "Microsoft Edge"].contains(&current.name.as_str()) {
+                    break;
+                }
+            }
+        }
 
-        if let Some((brand_version, brand_result)) = possible_results.first().map(|x| (x.1, x.2)) {
+        if let Some((brand_version, brand_result)) = chosen {
             let version = if let Some(ua_full_version) = &client_hints.ua_full_version {
                 Some(ua_full_version.to_owned())
             } else {
                 Some(brand_version.to_owned())
             };
-            
+
             // Determine engine based on browser
             let mut engine = None;
             let mut engine_version = None;
-            
+
             // Chrome, Chromium, Edge and Chrome-based browsers use Blink engine
-            if ["Chrome", "Chromium", "Microsoft Edge", "Edge", "CCleaner", "AVG Secure Browser"].contains(&brand_result.name.as_str()) {
+            if [
+                "Chrome",
+                "Chromium",
+                "Microsoft Edge",
+                "Edge",
+                "CCleaner",
+                "AVG Secure Browser",
+            ]
+            .contains(&brand_result.name.as_str())
+            {
                 engine = Some("Blink".to_owned());
-                
+
                 // First get engine version from User Agent (like PHP does)
                 let ua_engine_version = detect_engine_version(ua, "Blink").unwrap_or(None);
-                
+
                 // Get client hints version for comparison
                 // PHP uses the browser version from client hints as engine version
                 let client_hints_version = version.clone();
-                
+
                 // Follow PHP logic: use client hints version only if it's more detailed than UA version
                 // and the browser is not "Iridium"
                 if brand_result.name != "Iridium" {
-                    if let (Some(ua_version), Some(ch_version)) = (&ua_engine_version, &client_hints_version) {
+                    if let (Some(ua_version), Some(ch_version)) =
+                        (&ua_engine_version, &client_hints_version)
+                    {
                         // Use client hints version if it's greater than UA version
-                        if version_compare::compare(ch_version, ua_version) == Ok(version_compare::Cmp::Gt) {
+                        if version_compare::compare(ch_version, ua_version)
+                            == Ok(version_compare::Cmp::Gt)
+                        {
                             engine_version = client_hints_version;
                         } else {
                             engine_version = ua_engine_version;
@@ -172,6 +252,13 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
                 } else {
                     // For Iridium, always use UA version
                     engine_version = ua_engine_version;
+                }
+            }
+
+            if let Some(brand_engine_version) = &hints_brand_engine {
+                engine = Some("Blink".to_owned());
+                if brand_result.name != "Iridium" || engine_version.is_none() {
+                    engine_version = Some(brand_engine_version.clone());
                 }
             }
 
@@ -243,16 +330,49 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
                 .unwrap_or_default();
         }
 
+        // Matomo 6.5.2: a more detailed Blink engine version from the user agent wins over the hints one.
+        if client_from_hints.engine.as_deref() == Some("Blink")
+            && client_from_hints.name != "Iridium"
+        {
+            if let Some(ua_client) = &client_from_ua {
+                if ua_client.engine.as_deref() == Some("Blink") {
+                    if let (Some(ua_ev), Some(ch_ev)) =
+                        (&ua_client.engine_version, &client_from_hints.engine_version)
+                    {
+                        if php_version_cmp(ua_ev, ch_ev) == Cmp::Gt {
+                            client_from_hints.engine_version = Some(ua_ev.clone());
+                        }
+                    }
+                }
+            }
+        }
+
         // If client hints report Chromium or Chrome Webview, but user agent detects a Chromium-based
         // browser, we favor the UA detection instead (matching PHP logic)
         if client_from_hints.name == "Chromium" || client_from_hints.name == "Chrome Webview" {
             if let Some(client) = &client_from_ua {
                 // PHP excludes: CR (Chromium), CV (Chrome Webview), AN (Android Browser), CM (Chrome Mobile)
-                if !["Chromium", "Chrome Webview", "Android Browser", "Chrome Mobile"]
-                    .contains(&client.name.as_str())
+                if ![
+                    "Chromium",
+                    "Chrome Webview",
+                    "Android Browser",
+                    "Chrome Mobile",
+                ]
+                .contains(&client.name.as_str())
                 {
                     client_from_hints.name = client.name.clone();
-                    client_from_hints.version = client.version.clone();
+                    // Matomo 6.5.2: keep the (more detailed) hints version unless the major
+                    // versions differ or the UA version is at least as new.
+                    let take_ua_version = match (&client_from_hints.version, &client.version) {
+                        (Some(hv), Some(uv)) => {
+                            major_version(hv) != major_version(uv)
+                                || php_version_cmp(hv, uv) != Cmp::Gt
+                        }
+                        _ => true,
+                    };
+                    if take_ua_version {
+                        client_from_hints.version = client.version.clone();
+                    }
                 }
             }
         }
@@ -279,9 +399,11 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
                 {
                     client_from_hints.engine = client.engine.clone();
                     // Only override engine version if client hints doesn't have one, or if UA version is more detailed
-                    if let (Some(ua_engine_version), Some(ch_engine_version)) = (&client.engine_version, &client_from_hints.engine_version) {
+                    if let (Some(ua_engine_version), Some(ch_engine_version)) =
+                        (&client.engine_version, &client_from_hints.engine_version)
+                    {
                         // Keep the more detailed version
-                        if version_compare::compare(ua_engine_version, ch_engine_version) == Ok(version_compare::Cmp::Gt) {
+                        if php_version_cmp(ua_engine_version, ch_engine_version) == Cmp::Gt {
                             client_from_hints.engine_version = client.engine_version.clone();
                         }
                         // Otherwise keep the client hints version
@@ -290,14 +412,18 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
                         // Compare the hints browser version against the UA engine version and use
                         // whichever is more detailed. Also consider ua_full_version as a fallback
                         // when the hints browser version was cleared (e.g., DuckDuckGo Privacy Browser).
-                        let hints_version = client_from_hints.version.as_deref()
+                        let hints_version = client_from_hints
+                            .version
+                            .as_deref()
                             .or_else(|| client_hints.and_then(|h| h.ua_full_version.as_deref()));
                         match (hints_version, client.engine_version.as_deref()) {
                             (Some(hv), Some(uv)) => {
-                                if version_compare::compare(hv, uv) == Ok(version_compare::Cmp::Gt) {
+                                if version_compare::compare(hv, uv) == Ok(version_compare::Cmp::Gt)
+                                {
                                     client_from_hints.engine_version = Some(hv.to_owned());
                                 } else {
-                                    client_from_hints.engine_version = client.engine_version.clone();
+                                    client_from_hints.engine_version =
+                                        client.engine_version.clone();
                                 }
                             }
                             _ => {
@@ -313,16 +439,20 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
             if client_from_hints.name == client.name {
                 client_from_hints.engine = client.engine.clone();
                 // Only override engine version if client hints doesn't have one, or if UA version is more detailed
-                if let (Some(ua_engine_version), Some(ch_engine_version)) = (&client.engine_version, &client_from_hints.engine_version) {
+                if let (Some(ua_engine_version), Some(ch_engine_version)) =
+                    (&client.engine_version, &client_from_hints.engine_version)
+                {
                     // Keep the more detailed version
-                    if version_compare::compare(ua_engine_version, ch_engine_version) == Ok(version_compare::Cmp::Gt) {
+                    if php_version_cmp(ua_engine_version, ch_engine_version) == Cmp::Gt {
                         client_from_hints.engine_version = client.engine_version.clone();
                     }
                     // Otherwise keep the client hints version
                 } else if client_from_hints.engine_version.is_none() {
                     // Compare hints browser version against UA engine version; use the higher one.
                     // Also consider ua_full_version as fallback when hints version was cleared.
-                    let hints_version = client_from_hints.version.as_deref()
+                    let hints_version = client_from_hints
+                        .version
+                        .as_deref()
                         .or_else(|| client_hints.and_then(|h| h.ua_full_version.as_deref()));
                     match (hints_version, client.engine_version.as_deref()) {
                         (Some(hv), Some(uv)) => {
@@ -336,6 +466,21 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
                             client_from_hints.engine_version = client.engine_version.clone();
                         }
                     }
+                }
+            }
+        }
+
+        // Matomo 6.5.2: a newer engine version from the Blink/Chromium brand wins over the UA one.
+        if let Some(brand_engine_version) = &hints_brand_engine {
+            if client_from_hints.engine.as_deref() == Some("Blink")
+                && client_from_hints.name != "Iridium"
+            {
+                let ua_engine_version = client_from_ua
+                    .as_ref()
+                    .and_then(|c| c.engine_version.as_deref())
+                    .unwrap_or("");
+                if php_version_cmp(ua_engine_version, brand_engine_version) == Cmp::Lt {
+                    client_from_hints.engine_version = Some(brand_engine_version.clone());
                 }
             }
         }
@@ -376,24 +521,24 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
             static OPERA_MOBILE_REGEX: Lazy<SafeRegex> = Lazy::new(|| {
                 build_regex(r"Mobile.+OPR/(\d+[\.\d]+)").expect("valid opera mobile regex")
             });
-            
+
             if let Some(captures) = OPERA_MOBILE_REGEX.captures(ua)? {
                 if let Some(version_match) = captures.get(1) {
                     client.name = "Opera Mobile".to_owned();
                     client.version = Some(version_match.as_str().to_owned());
                     client.engine = Some("Blink".to_owned());
-                    
+
                     // Extract Chrome/Blink engine version
                     static CHROME_VERSION_REGEX: Lazy<SafeRegex> = Lazy::new(|| {
                         build_regex(r"Chrome/(\d+[\.\d]+)").expect("valid chrome version regex")
                     });
-                    
+
                     if let Some(chrome_captures) = CHROME_VERSION_REGEX.captures(ua)? {
                         if let Some(chrome_version) = chrome_captures.get(1) {
                             client.engine_version = Some(chrome_version.as_str().to_owned());
                         }
                     }
-                    
+
                     if let Some(browser) = AVAILABLE_BROWSERS.search_by_name("Opera Mobile") {
                         client.browser = Some(browser.to_owned());
                     }
@@ -408,7 +553,7 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
                 if let Some(app_name) = super::hints::browsers::get_hint(app_hint)? {
                     if client.name != app_name {
                         client.name = app_name.to_owned();
-                        
+
                         // Try to extract version from user agent for the app-based browser
                         client.version = extract_version_from_ua(ua, app_hint)?;
 
@@ -418,11 +563,8 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
                             });
 
                             // Some app-based browsers are always Blink-based
-                            const ALWAYS_BLINK_APPS: &[&str] = &[
-                                "TV-Browser Internet",
-                                "XnBrowse",
-                                "Open Browser Lite",
-                            ];
+                            const ALWAYS_BLINK_APPS: &[&str] =
+                                &["TV-Browser Internet", "XnBrowse", "Open Browser Lite"];
 
                             if BLINK_REGEX.is_match(ua)? || ALWAYS_BLINK_APPS.contains(&app_name) {
                                 client.engine = Some("Blink".to_owned());
@@ -435,7 +577,9 @@ pub fn lookup(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<Clie
                                 // If ua_full_version from client hints is more detailed, use it
                                 if let Some(ua_fv) = client_hints.ua_full_version.as_deref() {
                                     if let Some(ev) = &client.engine_version {
-                                        if version_compare::compare(ua_fv, ev.as_str()) == Ok(version_compare::Cmp::Gt) {
+                                        if version_compare::compare(ua_fv, ev.as_str())
+                                            == Ok(version_compare::Cmp::Gt)
+                                        {
                                             client.engine_version = Some(ua_fv.to_owned());
                                         }
                                     } else {

@@ -17,7 +17,8 @@ use crate::parsers::client::{Client, ClientType};
 use crate::parsers::oss::OS;
 
 use crate::parsers::utils::{
-    lazy_user_agent_match, static_user_agent_match, LazyRegex, SafeRegex as Regex,
+    lazy_user_agent_match, static_device_detector_match, static_user_agent_match, LazyRegex,
+    SafeRegex as Regex,
 };
 
 pub mod cameras;
@@ -205,9 +206,9 @@ pub fn lookup(
 ) -> Result<Option<Device>> {
     static ANDROID_10_MODEL: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"(Android 10[.\d]*; K)(?: Build/|[;)])").unwrap());
-    // Matches reduced UAs for Android 11-15: "Android 11)" / "Android 12)" etc.
+    // Matches reduced UAs for Android 11-17: "Android 11)" / "Android 12)" etc.
     static ANDROID_REDUCED_UA: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"(Android 1[1-5])\) AppleWebKit").unwrap());
+        Lazy::new(|| Regex::new(r"(Android 1[1-7])\) AppleWebKit").unwrap());
     // Matches desktop fragment used in client hints reduced UAs
     static DESKTOP_UA_FRAGMENT: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"(X11; Linux x86_64)").unwrap());
@@ -293,7 +294,7 @@ pub fn lookup(
     if let Some(client_hints) = client_hints {
         if device.model.is_none() && client_hints.model.is_some() {
             device.model = client_hints.model.clone();
-            
+
             // If we got a model from client hints, try to detect device type from the model
             if device.device_type.is_none() {
                 if let Some(model) = &device.model {
@@ -341,6 +342,11 @@ pub fn lookup(
             if APPLE_OS_NAMES.iter().any(|x| *x == os.name) {
                 device.brand = Some("Apple".to_owned());
             }
+        }
+
+        // All devices running ThinOS are assumed to be from Dell (Matomo 6.5.2)
+        if device.brand.is_none() && os.name == "ThinOS" {
+            device.brand = Some("Dell".to_owned());
         }
     }
 
@@ -418,7 +424,7 @@ pub fn lookup(
         if device.device_type.is_none() && os.name == "Java ME" {
             device.device_type = Some(DeviceType::FeaturePhone);
         }
-        
+
         // KaiOS devices are always feature phones, even if detected as smartphones
         if os.name == "KaiOS" {
             device.device_type = Some(DeviceType::FeaturePhone);
@@ -444,15 +450,14 @@ pub fn lookup(
     if let Some(os) = &os_info {
         if os.name == "Coolita OS" {
             device.device_type = Some(DeviceType::Television);
-            if device.brand.is_none() {
-                device.brand = Some("coocaa".to_owned());
-            }
+            device.brand = Some("coocaa".to_owned());
         }
     }
 
     // Puffin browser device type detection patterns
     static PUFFIN_DESKTOP: Lazy<Regex> = static_user_agent_match!(r#"Puffin/(?:\d+[.\d]+)[LMW]D"#);
-    static PUFFIN_SMARTPHONE: Lazy<Regex> = static_user_agent_match!(r#"Puffin/(?:\d+[.\d]+)[AIFLW]P"#);
+    static PUFFIN_SMARTPHONE: Lazy<Regex> =
+        static_user_agent_match!(r#"Puffin/(?:\d+[.\d]+)[AIFLW]P"#);
     static PUFFIN_TABLET: Lazy<Regex> = static_user_agent_match!(r#"Puffin/(?:\d+[.\d]+)[AILW]T"#);
 
     // Check for Puffin browser device type patterns first
@@ -466,79 +471,83 @@ pub fn lookup(
         device.device_type = Some(DeviceType::Tablet);
     }
 
-    static OPERA: Lazy<Regex> = static_user_agent_match!(r#"Opera TV Store| OMI/"#);
-    static ANDR0ID: Lazy<Regex> =
-        static_user_agent_match!(r#"Andr0id|(?:Android(?: UHD)?|Google) TV|\(lite\) TV|BRAVIA|Firebolt|TV$"#);
-    static TIZEN: Lazy<Regex> = static_user_agent_match!(r#"SmartTV|Tizen.+ TV .+$"#);
-    static GENERIC_TV: Lazy<Regex> = static_user_agent_match!(r#"\(TV;"#);
+    static OPERA: Lazy<Regex> = static_device_detector_match!(r#"Opera TV Store| OMI/"#);
+    static ANDR0ID: Lazy<Regex> = static_device_detector_match!(
+        r#"Andr0id|(?:Android(?: UHD)?|Google) TV|\(lite\) TV|BRAVIA|Firebolt| TV$"#
+    );
+    static TIZEN: Lazy<Regex> = static_device_detector_match!(r#"SmartTV|Tizen.+ TV .+$"#);
+    static GENERIC_TV: Lazy<Regex> = static_device_detector_match!(r#"\(TV;"#);
 
-    // Only set TV type if device is not already detected as TV or Peripheral
-    let should_check_tv = match &device.device_type {
-        Some(DeviceType::Television) | Some(DeviceType::Peripheral) => false,
-        _ => true,
-    };
-    
-    if should_check_tv {
-        if OPERA.is_match(&ua)? {
-            device.device_type = Some(DeviceType::Television);
-        }
-        if ANDR0ID.is_match(&ua)? {
-            device.device_type = Some(DeviceType::Television);
-        }
-        if device.device_type.is_none() && TIZEN.is_match(&ua)? {
+    // All devices running Opera TV Store are assumed to be a tv
+    if OPERA.is_match(&ua)? {
+        device.device_type = Some(DeviceType::Television);
+    }
+
+    // All devices running VIDAA are assumed to be a tv (Matomo 6.5.2)
+    if let Some(os) = &os_info {
+        if os.name == "VIDAA" {
             device.device_type = Some(DeviceType::Television);
         }
     }
 
-    if should_check_tv {
-        if let Some(client) = client {
-            if [
-                "Kylo",
-                "Espial TV Browser",
-                "LUJO TV Browser",
-                "LogicUI TV Browser",
-                "Open TV Browser",
-                "Seraphic Sraf",
-                "Opera Devices",
-                "Crow Browser",
-                "Vewd Browser",
-                "TiviMate",
-                "Quick Search TV",
-                "QJY TV Browser",
-                "TV Bro",
-                "Redline",
-            ]
-            .iter()
-            .any(|x| *x == client.name)
-            {
-                device.device_type = Some(DeviceType::Television);
-            }
-        }
-
-        if device.device_type.is_none() && GENERIC_TV.is_match(&ua)? {
-            device.device_type = Some(DeviceType::Television);
-        }
+    // All devices that contain Andr0id in string are assumed to be a tv, unless they are already a tv, a
+    // wearable (6.5.2) or a peripheral
+    let has_tv_type = !matches!(
+        &device.device_type,
+        Some(DeviceType::Television) | Some(DeviceType::Wearable) | Some(DeviceType::Peripheral)
+    ) && ANDR0ID.is_match(&ua)?;
+    if has_tv_type {
+        device.device_type = Some(DeviceType::Television);
     }
 
-    static DESKTOP_FRAGMENT: Lazy<Regex> =
-        static_user_agent_match!(r#"Desktop(?: (x(?:32|64)|WOW64))?;"#);
+    // All devices running Tizen TV or SmartTV are assumed to be a tv
+    if device.device_type.is_none() && TIZEN.is_match(&ua)? {
+        device.device_type = Some(DeviceType::Television);
+    }
 
-    if let Some(device_type) = &device.device_type {
-        if *device_type != DeviceType::Desktop
-            && ua.contains("Desktop")
-            && DESKTOP_FRAGMENT.is_match(&ua)?
+    // Devices running those clients are assumed to be a TV
+    if let Some(client) = client {
+        if [
+            "Kylo",
+            "Espial TV Browser",
+            "LUJO TV Browser",
+            "LogicUI TV Browser",
+            "Open TV Browser",
+            "Seraphic Sraf",
+            "Opera Devices",
+            "Crow Browser",
+            "Vewd Browser",
+            "TiviMate",
+            "Quick Search TV",
+            "QJY TV Browser",
+            "TV Bro",
+            "Redline",
+            "Odin",
+        ]
+        .iter()
+        .any(|x| *x == client.name)
         {
-            device.device_type = Some(DeviceType::Desktop);
+            device.device_type = Some(DeviceType::Television);
         }
     }
-    if device.device_type.is_none() && DESKTOP_FRAGMENT.is_match(&ua)? {
+
+    // All devices containing TV fragment are assumed to be a tv
+    if device.device_type.is_none() && GENERIC_TV.is_match(&ua)? {
+        device.device_type = Some(DeviceType::Television);
+    }
+
+    // Set device type desktop if the UA contains a desktop fragment: 'Desktop;', 'Desktop x64;', ... or 'PC;' (6.5.2)
+    static DESKTOP_FRAGMENT: Lazy<Regex> =
+        static_device_detector_match!(r#"(?:Desktop|PC)(?: (x(?:32|64)|WOW64))?;"#);
+
+    if device.device_type != Some(DeviceType::Desktop) && DESKTOP_FRAGMENT.is_match(&ua)? {
         device.device_type = Some(DeviceType::Desktop);
     }
 
     if device.device_type.is_none() && is_desktop(os_info, client) {
         device.device_type = Some(DeviceType::Desktop);
     }
-    
+
     // If user agent contains KaiOS but device type is still not detected, it's a feature phone
     static KAIOS_UA: Lazy<Regex> = static_user_agent_match!(r#"KaiOS"#);
     if device.device_type.is_none() && KAIOS_UA.is_match(&ua)? {
@@ -775,7 +784,7 @@ impl DeviceEntry {
                 // we can just fix the most common case here to side step the
                 // issue 99.999% of the time.
                 if model.model.contains("$10") {
-                  model.model = model.model.replace("$1", "${1}");
+                    model.model = model.model.replace("$1", "${1}");
                 }
 
                 captures.expand(&model.model, &mut m);

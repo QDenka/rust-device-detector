@@ -114,6 +114,7 @@ fn available_browsers() -> Vec<(String, String)> {
         ("1R", "Raise Fast Browser"),
         ("1S", "Sharkee Browser"),
         ("1T", "Tor Browser"),
+        ("T7", "Teak Browser"),
         ("1V", "Vegas Browser"),
         ("1W", "World Browser"),
         ("1X", "XBrowser Mini"),
@@ -133,6 +134,7 @@ fn available_browsers() -> Vec<(String, String)> {
         ("36", "360 Phone Browser"),
         ("3A", "AOL Explorer"),
         ("3B", "360 Secure Browser"),
+        ("37", "360 Speed Browser"),
         ("3C", "Chowbo"),
         ("3F", "FireSend Browser"),
         ("3I", "Intune Managed Browser"),
@@ -409,6 +411,7 @@ fn available_browsers() -> Vec<(String, String)> {
         ("HX", "Hexa Web Browser"),
         ("I1", "Iridium"),
         ("I2", "iCab Mobile"),
+        ("I0", "iTop Private Browser"),
         ("I3", "Iron Mobile"),
         ("I4", "IceCat"),
         ("I5", "Indian UC Mini Browser"),
@@ -427,6 +430,7 @@ fn available_browsers() -> Vec<(String, String)> {
         ("IN", "Inspect Browser"),
         ("IO", "iBrowser"),
         ("IR", "Iron"),
+        ("IL", "Island"),
         ("IS", "iBrowser Mini"),
         ("IV", "Isivioo"),
         ("IW", "Iceweasel"),
@@ -477,6 +481,7 @@ fn available_browsers() -> Vec<(String, String)> {
         ("LF", "LieBaoFast"),
         ("LG", "LG Browser"),
         ("LH", "Light"),
+        ("LP", "Lightpanda"),
         ("LI", "Links"),
         ("LJ", "LUJO TV Browser"),
         ("LL", "Lulumi"),
@@ -508,6 +513,7 @@ fn available_browsers() -> Vec<(String, String)> {
         ("MI", "Midori"),
         ("MK", "Mogok Browser"),
         ("MM", "Mmx Browser"),
+        ("4M", "Mullvad Browser"),
         ("MN", "Minimo"),
         ("MO", "Mobicip"),
         ("MP", "Maple"),
@@ -518,6 +524,7 @@ fn available_browsers() -> Vec<(String, String)> {
         ("MW", "MAUI WAP Browser"),
         ("MX", "Maxthon"),
         ("MY", "Mypal"),
+        ("M0", "MySudo"),
         ("MZ", "Meizu Browser"),
         ("N0", "Nova Video Downloader Pro"),
         ("N1", "NOMone VR Browser"),
@@ -584,6 +591,7 @@ fn available_browsers() -> Vec<(String, String)> {
         ("P1", "Phantom.me"),
         ("P2", "Pi Browser"),
         ("P3", "Private Internet Browser"),
+        ("PG", "PrivateBrowsing"),
         ("P4", "Privacy Explorer Fast Safe"),
         ("P5", "Proxy Browser"),
         ("P6", "Opus Browser"),
@@ -617,6 +625,7 @@ fn available_browsers() -> Vec<(String, String)> {
         ("Q1", "QQ Browser Mini"),
         ("Q2", "QQ Browser Lite"),
         ("Q3", "Qmamu"),
+        ("Q8", "Quiche Browser"),
         ("Q4", "Quick Search TV"),
         ("Q5", "QtWeb"),
         ("Q6", "QuarkPC"),
@@ -651,12 +660,14 @@ fn available_browsers() -> Vec<(String, String)> {
         ("RT", "RCA Tor Explorer"),
         ("RW", "Reqwireless WebViewer"),
         ("RY", "Surfy Browser"),
+        ("38", "Stadium"),
         ("S0", "START Internet Browser"),
         ("S1", "SimpleBrowser"),
         ("S2", "Splash"),
         ("S3", "surf"),
         ("S4", "Steam In-Game Overlay"),
         ("S5", "Safe Exam Browser"),
+        ("D5", "SafeBrowser"),
         ("S6", "Slimjet"),
         ("S7", "SP Browser"),
         ("S8", "Seewo Browser"),
@@ -668,6 +679,7 @@ fn available_browsers() -> Vec<(String, String)> {
         ("SE", "Sogou Explorer"),
         ("SF", "Safari"),
         ("SG", "Stargon"),
+        ("T6", "Startpage"),
         ("SH", "Shiira"),
         ("SI", "Sputnik Browser"),
         ("SJ", "Seekee"),
@@ -814,30 +826,10 @@ fn available_browsers() -> Vec<(String, String)> {
 
 fn browser_families() -> HashMap<String, Vec<String>> {
     [
-        (
-            "Amiga",
-            vec![
-                "AV", "AW",
-            ],
-        ),
-        (
-            "Android Browser",
-            vec![
-                "AN",
-            ],
-        ),
-        (
-            "Baidu",
-            vec![
-                "BD", "BS", "H6",
-            ],
-        ),
-        (
-            "BlackBerry Browser",
-            vec![
-                "BB",
-            ],
-        ),
+        ("Amiga", vec!["AV", "AW"]),
+        ("Android Browser", vec!["AN"]),
+        ("Baidu", vec!["BD", "BS", "H6"]),
+        ("BlackBerry Browser", vec!["BB"]),
         (
             "Chrome",
             vec![
@@ -863,7 +855,8 @@ fn browser_families() -> HashMap<String, Vec<String>> {
                 "TR", "TS", "TU", "TV", "U0", "UB", "UI", "UR", "V0", "V3", "V4", "V7", "VA", "VE",
                 "VG", "VI", "VM", "VN", "VQ", "VR", "VS", "W1", "W2", "W4", "WA", "WB", "WD", "WH",
                 "WK", "WP", "WR", "WX", "X0", "X1", "X2", "X3", "X4", "X5", "X6", "XB", "XC", "XN",
-                "XO", "XP", "XT", "XV", "YG", "YJ", "YO", "YS", "Z1", "ZB", "ZC", "ZR", "H0",
+                "XO", "XP", "XT", "XV", "YG", "YJ", "YO", "YS", "Z1", "ZB", "ZC", "ZR", "H0", "IL",
+                "PG", "I0", "T6", "37", "FI",
             ],
         ),
         (
@@ -872,57 +865,25 @@ fn browser_families() -> HashMap<String, Vec<String>> {
                 "2I", "7C", "8P", "AD", "AX", "BF", "BH", "BI", "BN", "C0", "CU", "EI", "F1", "FB",
                 "FE", "FF", "FM", "FP", "FR", "FY", "I4", "IF", "IW", "KJ", "LH", "LY", "MB", "MN",
                 "MO", "MY", "N7", "OA", "OS", "P9", "PI", "PX", "QA", "S5", "SX", "TF", "TO", "VK",
-                "W5", "W7", "WF", "WY", "ZV",
+                "W5", "W7", "WF", "WY", "ZV", "4M",
             ],
         ),
         (
             "Internet Explorer",
-            vec![
-                "2E", "3A", "4A", "BZ", "CZ", "IE", "IM", "PS", "RN",
-            ],
+            vec!["2E", "3A", "4A", "BZ", "CZ", "IE", "IM", "PS", "RN"],
         ),
-        (
-            "Konqueror",
-            vec![
-                "KO",
-            ],
-        ),
-        (
-            "NetFront",
-            vec![
-                "3N", "NF",
-            ],
-        ),
-        (
-            "NetSurf",
-            vec![
-                "NE",
-            ],
-        ),
-        (
-            "Nokia Browser",
-            vec![
-                "DO", "NB", "NO", "NV",
-            ],
-        ),
+        ("Konqueror", vec!["KO"]),
+        ("NetFront", vec!["3N", "NF"]),
+        ("NetSurf", vec!["NE"]),
+        ("Nokia Browser", vec!["DO", "NB", "NO", "NV"]),
         (
             "Opera",
             vec![
                 "6O", "O1", "OG", "OH", "OI", "OM", "ON", "OO", "OP", "OX", "Y1",
             ],
         ),
-        (
-            "Safari",
-            vec![
-                "MF", "PV", "S7", "SF", "SO",
-            ],
-        ),
-        (
-            "Sailfish Browser",
-            vec![
-                "SA",
-            ],
-        ),
+        ("Safari", vec!["MF", "PV", "S7", "SF", "SO"]),
+        ("Sailfish Browser", vec!["SA"]),
     ]
     .into_iter()
     .map(|(brand, families)| {
@@ -939,23 +900,22 @@ fn browser_families() -> HashMap<String, Vec<String>> {
 
 pub fn mobile_only_browsers() -> HashSet<String> {
     [
-        "0A", "0C", "0I", "0P", "0S", "18", "1M", "1N", "1W", "2E", "2F", "2M", "2N", "2P",
-        "2X", "36", "3M", "3P", "4B", "4O", "4S", "5A", "5O", "5P", "6I", "6P", "7I", "7P",
-        "8A", "9P", "A5", "A6", "A7", "A8", "A9", "AH", "AI", "AK", "AP", "AY", "AZ", "B0",
-        "B5", "B6", "B7", "B9", "BC", "BG", "BL", "BQ", "BT", "BV", "BW", "C1", "C4", "C8",
-        "CB", "CW", "D0", "D4", "D6", "DB", "DK", "DM", "DP", "DT", "DU", "EU", "EV", "EZ",
-        "F0", "F3", "F4", "F6", "F7", "F8", "F9", "FG", "FK", "FM", "FR", "FT", "FX", "G2",
-        "G3", "GD", "GH", "GI", "GN", "GR", "H4", "H5", "H7", "HA", "HI", "HQ", "HT", "HU",
-        "HW", "I8", "I9", "IG", "II", "IO", "IS", "IV", "JB", "JR", "K2", "K4", "K7", "KA",
-        "KD", "KE", "KL", "KS", "KU", "L1", "L4", "LR", "M1", "M5", "M6", "M7", "M8", "M9",
-        "MF", "MM", "MN", "MR", "MZ", "N0", "N3", "N4", "N6", "N8", "N9", "NA", "NI", "NQ",
-        "NX", "O4", "O6", "O8", "O9", "OC", "OI", "OL", "OM", "OU", "OZ", "P0", "P1", "P3",
-        "P5", "P7", "P8", "PE", "PI", "PK", "PN", "PZ", "Q3", "QU", "RE", "RF", "RW", "S0",
-        "S7", "SA", "SD", "SG", "SJ", "SK", "SM", "SQ", "ST", "SU", "T0", "T1", "T5", "TC",
-        "TH", "TL", "TT", "U0", "UH", "UI", "UM", "UP", "UT", "V0", "V3", "V4", "V7", "VA",
-        "VE", "VN", "VQ", "VR", "VU", "VV", "W1", "WI", "WK", "WP", "WR", "X0", "X1", "X2",
-        "X3", "X4", "X5", "X6", "XB", "XN", "XO", "XT", "Y3", "YG", "YN", "YO", "YS", "Z0",
-        "ZR", "ZT",
+        "0A", "0C", "0I", "0P", "0S", "18", "1M", "1N", "1W", "2E", "2F", "2M", "2N", "2P", "2X",
+        "36", "3M", "3P", "4B", "4O", "4S", "5A", "5O", "5P", "6I", "6P", "7I", "7P", "8A", "9P",
+        "A5", "A6", "A7", "A8", "A9", "AH", "AI", "AK", "AP", "AY", "AZ", "B0", "B5", "B6", "B7",
+        "B9", "BC", "BG", "BL", "BQ", "BT", "BV", "BW", "C1", "C4", "C8", "CB", "CW", "D0", "D4",
+        "D6", "DB", "DK", "DM", "DP", "DT", "DU", "EU", "EV", "EZ", "F0", "F3", "F4", "F6", "F7",
+        "F8", "F9", "FG", "FK", "FM", "FR", "FT", "FX", "G2", "G3", "GD", "GH", "GI", "GN", "GR",
+        "H4", "H5", "H7", "HA", "HI", "HQ", "HT", "HU", "HW", "I8", "I9", "IG", "II", "IO", "IS",
+        "IV", "JB", "JR", "K2", "K4", "K7", "KA", "KD", "KE", "KL", "KS", "KU", "L1", "L4", "LR",
+        "M1", "M5", "M6", "M7", "M8", "M9", "MF", "MM", "MN", "MR", "MZ", "N0", "N3", "N4", "N6",
+        "N8", "N9", "NA", "NI", "NQ", "NX", "O4", "O6", "O8", "O9", "OC", "OI", "OL", "OM", "OU",
+        "OZ", "P0", "P1", "P3", "P5", "P7", "P8", "PE", "PI", "PK", "PN", "PZ", "Q3", "QU", "RE",
+        "RF", "RW", "S0", "S7", "SA", "SD", "SG", "SJ", "SK", "SM", "SQ", "ST", "SU", "T0", "T1",
+        "T5", "TC", "TH", "TL", "TT", "U0", "UH", "UI", "UM", "UP", "UT", "V0", "V3", "V4", "V7",
+        "VA", "VE", "VN", "VQ", "VR", "VU", "VV", "W1", "WI", "WK", "WP", "WR", "X0", "X1", "X2",
+        "X3", "X4", "X5", "X6", "XB", "XN", "XO", "XT", "Y3", "YG", "YN", "YO", "YS", "Z0", "ZR",
+        "ZT", "D5", "M0", "Q8", "T6", "37", "38", "FI",
     ]
     .into_iter()
     .map(|f| f.to_owned())

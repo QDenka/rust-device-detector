@@ -142,7 +142,7 @@ impl ClientHint {
                     // Parse FormFactors header - can be array or quoted string format
                     static FORM_FACTOR_REGEX: Lazy<Regex> =
                         Lazy::new(|| Regex::new(r#""([a-z]+)""#).unwrap());
-                    
+
                     form_factors.clear();
                     for cap in FORM_FACTOR_REGEX.captures_all(&value.to_lowercase())? {
                         if let Some(factor) = cap.get(1) {

@@ -20,7 +20,11 @@ pub struct BacktrackLimitAlreadySet {
 
 impl std::fmt::Display for BacktrackLimitAlreadySet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "regex backtrack limit is already set to {}", self.current)
+        write!(
+            f,
+            "regex backtrack limit is already set to {}",
+            self.current
+        )
     }
 }
 
@@ -195,6 +199,18 @@ macro_rules! static_user_agent_match {
     }};
 }
 pub(crate) use static_user_agent_match;
+
+/// Mirrors `DeviceDetector::matchUserAgent`, whose prefix is `(?:^|[^A-Z_-])` (digits allowed before the
+/// match), unlike `AbstractParser::matchUserAgent` used by `static_user_agent_match!`.
+macro_rules! static_device_detector_match {
+    ($re:literal $(,)?) => {{
+        Lazy::new(|| {
+            let reg = const_format::concatcp!(r"(?i:^|[^A-Z_-])(?i:", $re, r")");
+            $crate::parsers::utils::build_regex(reg).expect("static device detector match regex")
+        })
+    }};
+}
+pub(crate) use static_device_detector_match;
 
 pub(crate) fn lazy_user_agent_match(pattern: &str) -> LazyRegex {
     let mut reg = r"(?i:^|[^A-Z0-9_-]|[^A-Z0-9-]_|sprd-|MZ-)(?i:".to_owned();
