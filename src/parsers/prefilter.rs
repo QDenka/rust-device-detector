@@ -225,48 +225,45 @@ pub(crate) fn relax(pattern: &str) -> String {
     let chars: Vec<char> = pattern.chars().collect();
     let mut out = String::with_capacity(pattern.len());
     let mut i = 0;
-    let mut in_class = false;
+    // Nesting depth of character classes: `[[:alpha:]x]` and `[a[b]]` close at the last `]`.
+    let mut class_depth = 0usize;
     let mut after_quantifier = false;
     while i < chars.len() {
         let c = chars[i];
         if c == '\\' {
             let next = chars.get(i + 1).copied();
-            if !in_class && matches!(next, Some('1'..='9')) {
+            if class_depth == 0 && matches!(next, Some('1'..='9')) {
+                // The whole group number: `\10` is group 10, not group 1 and a `0`.
                 out.push_str("(?s:.*)");
+                i += 1;
+                while i < chars.len() && chars[i].is_ascii_digit() {
+                    i += 1;
+                }
             } else {
                 out.push(c);
                 if let Some(n) = next {
                     out.push(n);
                 }
+                i += 2;
             }
-            i += 2;
             after_quantifier = false;
             continue;
         }
-        if in_class {
+        if c == '[' {
+            class_depth += 1;
+            i = push_class_start(&chars, i, &mut out);
+            after_quantifier = false;
+            continue;
+        }
+        if class_depth > 0 {
             out.push(c);
             if c == ']' {
-                in_class = false;
+                class_depth -= 1;
             }
             i += 1;
             continue;
         }
         match c {
-            '[' => {
-                in_class = true;
-                out.push(c);
-                // A `]` right after `[` or `[^` is a literal, not the end of the class.
-                if chars.get(i + 1) == Some(&'^') {
-                    out.push('^');
-                    i += 1;
-                }
-                if chars.get(i + 1) == Some(&']') {
-                    out.push(']');
-                    i += 1;
-                }
-                i += 1;
-                after_quantifier = false;
-            }
             '(' => {
                 let rest: String = chars[i + 1..chars.len().min(i + 4)].iter().collect();
                 if rest.starts_with("?=")
@@ -311,34 +308,46 @@ pub(crate) fn relax(pattern: &str) -> String {
     out
 }
 
+/// Copies the `[` at `start` to `out`, with a following `^` and a `]` that is a literal (right
+/// after `[` or `[^` it does not close the class); returns the index after them.
+fn push_class_start(chars: &[char], start: usize, out: &mut String) -> usize {
+    let mut i = start;
+    out.push('[');
+    if chars.get(i + 1) == Some(&'^') {
+        out.push('^');
+        i += 1;
+    }
+    if chars.get(i + 1) == Some(&']') {
+        out.push(']');
+        i += 1;
+    }
+    i + 1
+}
+
 /// Index just past the `)` closing the group that opens at `start`.
 fn skip_group(chars: &[char], start: usize) -> usize {
     let mut depth = 0usize;
     let mut i = start;
-    let mut in_class = false;
+    let mut class_depth = 0usize;
     while i < chars.len() {
         let c = chars[i];
         if c == '\\' {
             i += 2;
             continue;
         }
-        if in_class {
+        if c == '[' {
+            class_depth += 1;
+            i = push_class_start(chars, i, &mut String::new());
+            continue;
+        }
+        if class_depth > 0 {
             if c == ']' {
-                in_class = false;
+                class_depth -= 1;
             }
             i += 1;
             continue;
         }
         match c {
-            '[' => {
-                in_class = true;
-                if chars.get(i + 1) == Some(&'^') {
-                    i += 1;
-                }
-                if chars.get(i + 1) == Some(&']') {
-                    i += 1;
-                }
-            }
             '(' => depth += 1,
             ')' => {
                 depth -= 1;
@@ -588,6 +597,20 @@ mod tests {
         assert_eq!(relax(r"(?>ab)c++d*+e}+"), r"(?:ab)c+d*e}+");
         assert_eq!(relax(r"[+(?=)]a"), r"[+(?=)]a");
         assert_eq!(relax(r"\(?=x"), r"\(?=x");
+    }
+
+    #[test]
+    fn relax_replaces_the_whole_backreference_number() {
+        assert_eq!(relax(r"(a)\10XYZ"), r"(a)(?s:.*)XYZ");
+        assert_eq!(relax(r"[\10]x"), r"[\10]x");
+    }
+
+    #[test]
+    fn relax_keeps_nested_classes_whole() {
+        // The first `]` closes `[:alpha:]`, not the outer class: `?+` and `(?=` stay literal.
+        assert_eq!(relax(r"[[:alpha:]?+]"), r"[[:alpha:]?+]");
+        assert_eq!(relax(r"[[:alpha:](?=]x"), r"[[:alpha:](?=]x");
+        assert_eq!(relax(r"(?=[[:alpha:])])x"), r"x");
     }
 
     #[test]
