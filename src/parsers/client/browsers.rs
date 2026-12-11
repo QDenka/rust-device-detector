@@ -14,6 +14,7 @@ use super::{Client, ClientType};
 use crate::client_hints::{ClientHint, ClientHintMapping};
 use crate::known_browsers::AvailableBrowsers;
 
+use crate::parsers::prefilter::Prefilter;
 use crate::parsers::utils::{build_regex, LazyRegex, SafeRegex};
 
 pub mod engines;
@@ -655,20 +656,22 @@ struct BrowserEngine {
     versions: HashMap<String, String>,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(transparent)]
+#[derive(Debug, Default)]
 struct BrowserClientList {
     clients: Vec<BrowserClientEntry>,
+    prefilter: Prefilter,
 }
 
 impl BrowserClientList {
     pub fn lookup(&self, ua: &str) -> Result<Option<Client>> {
-        for entry in self.clients.iter() {
-            if entry.regex.is_match(ua)? {
+        let candidates = self.prefilter.candidates(ua);
+        for (index, entry) in self.clients.iter().enumerate() {
+            if !candidates.contains(index) {
+                continue;
+            }
+            if let Some(caps) = entry.regex.captures(ua)? {
                 let mut name = "".to_owned();
                 let mut version = "".to_owned();
-
-                let caps = entry.regex.captures(ua)?.expect("valid_regex");
 
                 caps.expand(&entry.version, &mut version);
                 let version = if version.ends_with(&['.', ' ']) {
@@ -804,7 +807,8 @@ impl BrowserClientList {
     }
 
     pub fn from_file(contents: &str) -> Result<Self> {
-        let res = serde_yaml::from_str(contents)?;
-        Ok(res)
+        let clients: Vec<BrowserClientEntry> = serde_yaml::from_str(contents)?;
+        let prefilter = Prefilter::for_regexes(clients.iter().map(|entry| &entry.regex));
+        Ok(Self { clients, prefilter })
     }
 }

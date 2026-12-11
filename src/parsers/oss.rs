@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use crate::client_hints::ClientHint;
 use crate::known_oss::AvailableOSs;
+use crate::parsers::prefilter::Prefilter;
 use crate::parsers::utils::{
     lazy_user_agent_match, static_user_agent_match, LazyRegex, SafeRegex as Regex,
 };
@@ -455,7 +456,9 @@ fn parse_platform(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<
         return Ok(Some("SPARC64".into()));
     }
 
-    if X64_REG.is_match(ua)? {
+    // Every branch of `X64_REG` contains "64"; without it the look-behind (slow backtracking
+    // engine) cannot match.
+    if ua.contains("64") && X64_REG.is_match(ua)? {
         return Ok(Some("x64".into()));
     }
 
@@ -468,6 +471,7 @@ fn parse_platform(ua: &str, client_hints: Option<&ClientHint>) -> Result<Option<
 
 struct OSList {
     oss: Vec<OSEntry>,
+    prefilter: Prefilter,
 }
 
 #[derive(Debug)]
@@ -486,37 +490,35 @@ struct OSVersion {
 
 impl OSEntry {
     fn is_match(&self, ua: &str) -> Result<Option<OS>> {
-        if self.regex.is_match(ua)? {
+        if let Some(captures) = self.regex.captures(ua)? {
             let mut name = "".to_owned();
             let mut v = "".to_owned();
-            if let Some(captures) = self.regex.captures(ua)? {
-                captures.expand(&self.name, &mut name);
+            captures.expand(&self.name, &mut name);
 
-                if let Some(res) = AVAILABLE_OSSES.search_by_name(&name) {
-                    name = res.name.to_owned();
-                }
+            if let Some(res) = AVAILABLE_OSSES.search_by_name(&name) {
+                name = res.name.to_owned();
+            }
 
-                for version in &self.versions {
-                    if let Some(captures) = version.regex.captures(ua)? {
-                        captures.expand(&version.version, &mut v);
-                        break;
-                    }
+            for version in &self.versions {
+                if let Some(captures) = version.regex.captures(ua)? {
+                    captures.expand(&version.version, &mut v);
+                    break;
                 }
+            }
 
-                if v.is_empty() {
-                    if let Some(version) = &self.version {
-                        captures.expand(version, &mut v);
-                    }
+            if v.is_empty() {
+                if let Some(version) = &self.version {
+                    captures.expand(version, &mut v);
                 }
-                if v.contains('_') {
-                    v = v.replace('_', ".");
-                }
-                if v.ends_with(['.', ' ']) || v.starts_with(['.', ' ']) {
-                    v = v
-                        .trim_end_matches(['.', ' '])
-                        .trim_start_matches(['.', ' '])
-                        .to_owned();
-                }
+            }
+            if v.contains('_') {
+                v = v.replace('_', ".");
+            }
+            if v.ends_with(['.', ' ']) || v.starts_with(['.', ' ']) {
+                v = v
+                    .trim_end_matches(['.', ' '])
+                    .trim_start_matches(['.', ' '])
+                    .to_owned();
             }
 
             let v = if !v.is_empty() { Some(v) } else { None };
@@ -540,7 +542,11 @@ impl OSEntry {
 
 impl OSList {
     fn lookup(&self, ua: &str) -> Result<Option<OS>> {
-        for os in self.oss.iter() {
+        let candidates = self.prefilter.candidates(ua);
+        for (index, os) in self.oss.iter().enumerate() {
+            if !candidates.contains(index) {
+                continue;
+            }
             if let Some(res) = os.is_match(ua)? {
                 return Ok(Some(res));
             }
@@ -629,9 +635,9 @@ impl OSList {
         #[allow(clippy::from_over_into)]
         impl Into<OSList> for YamlOSList {
             fn into(self) -> OSList {
-                OSList {
-                    oss: self.oss.into_iter().map(|x| x.into()).collect(),
-                }
+                let oss: Vec<OSEntry> = self.oss.into_iter().map(|x| x.into()).collect();
+                let prefilter = Prefilter::for_regexes(oss.iter().map(|os| &os.regex));
+                OSList { oss, prefilter }
             }
         }
 

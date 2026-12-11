@@ -5,6 +5,7 @@ use serde::Deserialize;
 use once_cell::sync::Lazy;
 use serde::Serialize;
 
+use crate::parsers::prefilter::Prefilter;
 use crate::parsers::utils::{expand, lazy_user_agent_match, LazyRegex};
 
 static BOT_LIST: Lazy<BotList> = Lazy::new(|| {
@@ -53,6 +54,7 @@ impl From<&BotEntry> for Bot {
 #[derive(Debug)]
 pub struct BotList {
     bots: Vec<BotEntry>,
+    prefilter: Prefilter,
 }
 
 impl BotList {
@@ -97,9 +99,9 @@ impl BotList {
         #[allow(clippy::from_over_into)]
         impl Into<BotList> for YamlBotList {
             fn into(self) -> BotList {
-                BotList {
-                    bots: self.bots.into_iter().map(|x| x.into()).collect(),
-                }
+                let bots: Vec<BotEntry> = self.bots.into_iter().map(|x| x.into()).collect();
+                let prefilter = Prefilter::for_regexes(bots.iter().map(|bot| &bot.regex));
+                BotList { bots, prefilter }
             }
         }
 
@@ -108,7 +110,11 @@ impl BotList {
     }
 
     fn lookup(&self, ua: &str) -> Result<Option<Bot>> {
-        for bot in self.bots.iter() {
+        let candidates = self.prefilter.candidates(ua);
+        for (index, bot) in self.bots.iter().enumerate() {
+            if !candidates.contains(index) {
+                continue;
+            }
             if let Some(captures) = bot.regex.captures(ua)? {
                 let mut bot_out: Bot = bot.into();
                 // Expand capture group references (e.g. $1) in name

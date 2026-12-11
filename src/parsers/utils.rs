@@ -61,6 +61,9 @@ pub(crate) fn build_regex(pattern: &str) -> std::result::Result<SafeRegex, Error
 #[derive(Debug)]
 pub(crate) struct LazyRegex {
     pub(crate) pattern: String,
+    /// The pattern from the YAML files before wrapping, for the prefilter; `None` for patterns
+    /// built otherwise.
+    source: Option<Box<str>>,
     regex: OnceCell<SafeRegex>,
 }
 use std::collections::HashMap;
@@ -124,8 +127,14 @@ impl LazyRegex {
     pub(crate) fn new(pattern: String) -> Self {
         Self {
             pattern,
+            source: None,
             regex: OnceCell::new(),
         }
+    }
+
+    /// The pattern before `lazy_user_agent_match` wrapped it.
+    pub(crate) fn source(&self) -> Option<&str> {
+        self.source.as_deref()
     }
 
     pub(crate) fn is_match(&self, text: &str) -> Result<bool> {
@@ -218,7 +227,9 @@ pub(crate) fn lazy_user_agent_match(pattern: &str) -> LazyRegex {
     reg.push(')');
 
     // println!("lazy_user_agent_match compilation: {}", reg);
-    LazyRegex::new(reg)
+    let mut regex = LazyRegex::new(reg);
+    regex.source = Some(pattern.into());
+    regex
 }
 
 pub(crate) fn expand(template: &str, dst: &mut String, captures: &Captures<'_>) {
