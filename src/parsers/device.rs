@@ -16,6 +16,7 @@ use crate::client_hints::ClientHint;
 use crate::parsers::client::{Client, ClientType};
 use crate::parsers::oss::OS;
 
+use crate::parsers::prefilter::{Candidates, Prefilter};
 use crate::parsers::utils::{
     lazy_user_agent_match, static_device_detector_match, static_user_agent_match, LazyRegex,
     SafeRegex as Regex,
@@ -127,6 +128,8 @@ pub struct Device {
 #[derive(Debug)]
 pub struct DeviceList {
     devices: Vec<(String, DeviceEntry)>,
+    /// Brands and models in one numbering: each brand, then its models.
+    prefilter: Prefilter,
 }
 
 #[derive(Debug)]
@@ -139,6 +142,8 @@ struct ModelEntry {
 
 #[derive(Debug)]
 struct DeviceEntry {
+    /// Position of the brand regex in the list prefilter; its models follow it.
+    prefilter_index: usize,
     device: Option<String>,
     regex: LazyRegex,
     models: Vec<ModelEntry>,
@@ -603,8 +608,9 @@ fn is_touch(ua: &str) -> Result<bool> {
 
 impl DeviceList {
     fn lookup(&self, ua: &str, _type: &str) -> Result<Option<Device>> {
+        let candidates = self.prefilter.candidates(ua);
         for (name, device) in self.devices.iter() {
-            if let Some(match_result) = device.lookup(ua)? {
+            if let Some(match_result) = device.lookup(ua, &candidates)? {
                 static TD: Lazy<Regex> = Lazy::new(|| Regex::new(r#" [Tt][Dd]$"#).unwrap());
 
                 let mut model: Option<String> =
@@ -701,6 +707,7 @@ impl DeviceList {
                 models.extend(self.models.into_iter().map(|x| x.into()));
 
                 DeviceEntry {
+                    prefilter_index: 0,
                     regex: lazy_user_agent_match(&self.regex),
                     device: self.device,
                     models,
@@ -720,17 +727,30 @@ impl DeviceList {
         #[allow(clippy::from_over_into)]
         impl Into<DeviceList> for YamlDeviceList {
             fn into(self) -> DeviceList {
-                let mut devices = Vec::with_capacity(self.devices.len());
+                let mut devices: Vec<(String, DeviceEntry)> =
+                    Vec::with_capacity(self.devices.len());
+                let mut next_index = 0;
                 for (k, v) in self.devices.into_iter() {
-                    devices.push((k, v.into()));
+                    let mut entry: DeviceEntry = v.into();
+                    entry.prefilter_index = next_index;
+                    next_index += 1 + entry.models.len();
+                    devices.push((k, entry));
                 }
+                let prefilter = Prefilter::new(devices.iter().flat_map(|(_, entry)| {
+                    std::iter::once(entry.regex.source()).chain(
+                        entry
+                            .models
+                            .iter()
+                            .map(|model| model.regex.as_ref().and_then(LazyRegex::source)),
+                    )
+                }));
 
                 // There are some regexes in the device yml that match multiple devices,
                 // such as Intex matches Aqua, and the php lib depends on order
                 // to get the right answer.
                 // devices.sort_by(|a, b| a.0.cmp(&b.0));
 
-                DeviceList { devices }
+                DeviceList { devices, prefilter }
             }
         }
 
@@ -773,9 +793,12 @@ impl DeviceList {
 }
 
 impl DeviceEntry {
-    fn lookup(&self, ua: &str) -> Result<Option<DeviceMatchResult>> {
+    fn lookup(&self, ua: &str, candidates: &Candidates) -> Result<Option<DeviceMatchResult>> {
+        if !candidates.contains(self.prefilter_index) {
+            return Ok(None);
+        }
         let res = if let Some(captures) = self.regex.captures(ua)? {
-            if let Some(mut model) = self.model_match(ua)? {
+            if let Some(mut model) = self.model_match(ua, candidates)? {
                 let mut m = "".to_owned();
 
                 // php will treat $1[0-9]+ as $1 and so that bug constantly
@@ -813,8 +836,11 @@ impl DeviceEntry {
         Ok(res)
     }
 
-    fn model_match(&self, ua: &str) -> Result<Option<ModelMatchResult>> {
-        for model in self.models.iter() {
+    fn model_match(&self, ua: &str, candidates: &Candidates) -> Result<Option<ModelMatchResult>> {
+        for (offset, model) in self.models.iter().enumerate() {
+            if !candidates.contains(self.prefilter_index + 1 + offset) {
+                continue;
+            }
             let res = model_match(model, ua)?;
             if res.is_some() {
                 return Ok(res);

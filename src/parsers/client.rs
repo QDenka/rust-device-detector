@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde::de::Deserializer;
 
 use crate::known_browsers::AvailableBrowser;
+use crate::parsers::prefilter::Prefilter;
 use crate::parsers::utils::{lazy_user_agent_match, LazyRegex};
 
 pub mod browsers;
@@ -117,15 +118,19 @@ pub struct ClientEntry {
 #[derive(Debug)]
 pub struct ClientList {
     clients: Vec<ClientEntry>,
+    prefilter: Prefilter,
 }
 
 impl ClientList {
     pub fn lookup(&self, ua: &str, r#type: ClientType) -> Result<Option<Client>> {
-        for client in self.clients.iter() {
-            if client.regex.is_match(ua)? {
+        let candidates = self.prefilter.candidates(ua);
+        for (index, client) in self.clients.iter().enumerate() {
+            if !candidates.contains(index) {
+                continue;
+            }
+            if let Some(caps) = client.regex.captures(ua)? {
                 let mut version = "".to_owned();
                 let mut name = "".to_owned();
-                let caps = client.regex.captures(ua)?.expect("valid_regex");
 
                 // expands $1, $2 etc in names / versions to captures from regex
                 caps.expand(&client.version, &mut version);
@@ -169,8 +174,10 @@ impl ClientList {
         #[allow(clippy::from_over_into)]
         impl Into<ClientList> for YamlClientList {
             fn into(self) -> ClientList {
+                let prefilter = Prefilter::for_regexes(self.clients.iter().map(|c| &c.regex));
                 ClientList {
                     clients: self.clients,
+                    prefilter,
                 }
             }
         }
