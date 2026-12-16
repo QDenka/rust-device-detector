@@ -1,0 +1,29 @@
+# fancy-regex 0.13.0 (https://github.com/fancy-regex/fancy-regex, MIT) с одной добавленной настройкой:
+# `RegexBuilder::delegate_lazy_dfa(false)` выключает ленивый DFA (hybrid) у выражений regex-automata,
+# которым fancy-regex передаёт поиск. Зачем — в README.fork.md.
+[package]
+name = "fancy-regex"
+version = "0.13.0"
+authors = ["Raph Levien <raph@google.com>", "Robin Stocker <robin@nibor.org>"]
+edition = "2018"
+license = "MIT"
+description = "fancy-regex 0.13.0 with an option to disable the lazy DFA of delegated regexes"
+readme = "README.md"
+repository = "https://github.com/fancy-regex/fancy-regex"
+
+[dependencies]
+bit-set = { version = "0.5", default-features = false }
+regex-automata = { version = "0.4", default-features = false, features = ["alloc", "syntax", "meta", "nfa", "dfa", "hybrid"] }
+regex-syntax = { version = "0.8", default-features = false }
+
+[dev-dependencies]
+matches = "0.1.10"
+quickcheck = "1.0"
+regex = "1.10"
+
+[features]
+default = ["unicode", "perf", "std"]
+perf = ["regex-automata/perf"]
+std = ["regex-automata/std", "regex-syntax/std", "bit-set/std"]
+track_caller = []
+unicode = ["regex-automata/unicode", "regex-syntax/unicode"]
