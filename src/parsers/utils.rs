@@ -51,9 +51,15 @@ pub fn backtrack_limit() -> usize {
 
 /// The only way the crate compiles a regex: with the configured backtrack limit, wrapped in
 /// [`SafeRegex`] so that hitting the limit is "no match" rather than an error.
+///
+/// The lazy DFA is off: the lists hold ~20.9k patterns, each compiled on first use and kept for
+/// the life of the process, and with the lazy DFA one costs ~53 KB (reverse NFA and cache) against
+/// ~20 KB without it. On 40k real user agents the heap reached 1139 MiB with it and 425 MiB without;
+/// parsing a new user agent took 0.38 ms instead of 0.22 ms. Results do not depend on the engine.
 pub(crate) fn build_regex(pattern: &str) -> std::result::Result<SafeRegex, Error> {
     let regex = RegexBuilder::new(pattern)
         .backtrack_limit(backtrack_limit())
+        .delegate_lazy_dfa(false)
         .build()?;
     Ok(SafeRegex { regex })
 }
